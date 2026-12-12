@@ -49,7 +49,7 @@ use inputs::{
 };
 pub use inputs::{Maps, PauseFrame};
 use key_config::{KeyConfigState, is_reserved_key};
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 /// Number of abstract input actions (LEFT, RIGHT, UP, DOWN, BTN1,
 /// BTN2, BTN3). Used to size the Tester snapshot and the Key Config

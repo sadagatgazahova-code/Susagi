@@ -37,7 +37,7 @@ pub mod prelude {
 }
 
 pub mod window {
-    pub use super::handle::{
+    pub use super::handle::window_metrics::{
         get_current_monitor, get_monitor_height, get_monitor_position, get_monitor_width,
     };
 }

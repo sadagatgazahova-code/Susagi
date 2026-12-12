@@ -14,7 +14,7 @@ use super::{HINT_Y, PANEL_H, PANEL_W, PANEL_X, PANEL_Y};
 use crate::palette::Palette;
 use crate::tools::theme;
 use crate::vfs::VirtualFs;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 /// Per-slot `gfx.COLOR_*` name for the 16 named palette indices. Slots
 /// beyond 16 (when the user's palette is larger than 16) are labelled

@@ -2,7 +2,7 @@
 //! window blit and the on-screen error overlay.
 
 use crate::config::Resolution;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 /// Maps the game's render target onto the window. Returned tuple is
 /// `(scale, top_left_x, top_left_y)`: the integer-or-fractional upscale
@@ -112,7 +112,7 @@ pub fn draw_render_target<D: RaylibDraw>(
             x: 0.0,
             y: 0.0,
             width: res.w,
-            height: -res.h,
+            height: res.h,
         },
         dest_rect,
         origin,

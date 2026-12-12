@@ -13,7 +13,7 @@ use super::volume::{draw_volume_bars, step_volume};
 use crate::palette;
 use crate::palette::Pal;
 use crate::settings::{Settings, step_rotation};
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 pub(super) const SETTINGS_COUNT: usize = 5;
 pub(super) const SETTINGS_ITEM_MUSIC: usize = 0;

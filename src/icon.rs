@@ -6,7 +6,7 @@
 //! `usagi export --target macos` time to generate the `.app`'s
 //! `AppIcon.icns`.
 
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 /// Default 16x16 PNG used when the game doesn't set `_config().icon`.
 /// Public so the export path can hand the same bytes to
@@ -17,33 +17,27 @@ pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 /// current window icon. No-op on emscripten because the browser tab
 /// uses an HTML favicon, not an OS window icon.
 pub fn apply(rl: &mut RaylibHandle) {
-    #[cfg(target_os = "emscripten")]
+    #[cfg(any(target_os = "emscripten", target_os = "android"))]
     let _ = rl;
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     match Image::load_image_from_mem(".png", ICON_PNG) {
         Ok(image) => apply_multires(rl, &image),
         Err(e) => crate::msg::err!("failed to decode icon.png: {e}"),
     }
 }
 
-/// Slices tile `index` (1-based) out of `sprites_bytes` (using
-/// `sprite_size`-pixel cells, matching `gfx.spr` semantics) and
-/// applies it as the window icon. Falls back silently to the
-/// embedded default if the index is out of range, the sprite sheet
-/// can't be decoded, or the sheet isn't a multiple of `sprite_size`
-/// wide. No-op on emscripten.
 pub fn apply_from_sprites(
     rl: &mut RaylibHandle,
     sprites_bytes: &[u8],
     index: u32,
     sprite_size: i32,
 ) {
-    #[cfg(target_os = "emscripten")]
+    #[cfg(any(target_os = "emscripten", target_os = "android"))]
     {
         let _ = (rl, sprites_bytes, index, sprite_size);
         return;
     }
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     {
         let Some(tile) = slice_sprite_tile(sprites_bytes, index, sprite_size) else {
             apply(rl);
@@ -53,24 +47,7 @@ pub fn apply_from_sprites(
     }
 }
 
-/// Sizes shipped to the WM. Linux WMs (KDE ≈32, GNOME ≈48) and Windows
-/// taskbars pick the closest match; nearest-neighbor upscales of the
-/// 16x16 source keep pixel art crisp at every size. macOS is excluded
-/// because Cocoa ignores per-window icons (see `apply_multires`), so
-/// the const would be dead code there.
-#[cfg(all(not(target_os = "emscripten"), not(target_os = "macos")))]
-const ICON_RES_PX: &[u32] = &[16, 32, 48, 64, 128, 256];
-
-/// GLFW copies the pixel data during `SetWindowIcons`, so the scaled
-/// buffers can drop on return.
-///
-/// macOS skipped entirely: Cocoa doesn't support per-window icons,
-/// and calling `SetWindowIcons` there only produces a noisy GLFW
-/// warning ("Cocoa: Regular windows do not have icons on macOS"). The
-/// `.app` bundle's `Resources/AppIcon.icns` (generated at
-/// `usagi export --target macos` time via `resolve_icns_for_export`)
-/// is the supported path on macOS.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
     #[cfg(target_os = "macos")]
     {
@@ -84,30 +61,12 @@ fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
             return;
         }
         let src_rgba = image_to_rgba(src);
-        let mut buffers: Vec<Vec<u8>> = ICON_RES_PX
-            .iter()
-            .map(|&size| scale_nearest(&src_rgba, src_w, src_h, size, size))
-            .collect();
-        let mut images: Vec<sola_raylib::ffi::Image> = buffers
-            .iter_mut()
-            .zip(ICON_RES_PX.iter())
-            .map(|(buf, &size)| sola_raylib::ffi::Image {
-                data: buf.as_mut_ptr().cast(),
-                width: size as i32,
-                height: size as i32,
-                mipmaps: 1,
-                format: sola_raylib::ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 as i32,
-            })
-            .collect();
-        rl.set_window_icons(&mut images);
+        let scaled = scale_nearest(&src_rgba, src_w, src_h, 64, 64);
+        rl.set_window_icon_rgba(scaled, 64, 64);
     }
 }
 
-/// Loads `sprites_bytes` and extracts the `sprite_size`-pixel-square
-/// region at the 1-based `index` (matches `gfx.spr` semantics: `1` =
-/// top-left cell, then row-major). Returns `None` on any failure so
-/// the caller can fall back to the default icon.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Option<Image> {
     if index < 1 || sprite_size < 1 {
         return None;
@@ -125,22 +84,18 @@ fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Opti
     let zero = (index - 1) as i32;
     let x = (zero % cols) * sprite_size;
     let y = (zero / cols) * sprite_size;
-    Some(full.from_image(Rectangle {
-        x: x as f32,
-        y: y as f32,
-        width: sprite_size as f32,
-        height: sprite_size as f32,
-    }))
+    Some(Image::from_image(
+        &full,
+        Rectangle {
+            x: x as f32,
+            y: y as f32,
+            width: sprite_size as f32,
+            height: sprite_size as f32,
+        },
+    ))
 }
 
-/// Resolves the icon source for `usagi export --target macos` and
-/// packs it into an ICNS byte buffer. Uses the configured tile
-/// from the project's `sprites.png` when `config.icon` is set and
-/// the tile resolves cleanly; otherwise falls back to the embedded
-/// default. Takes a pre-read `Config` so the export path doesn't
-/// spin up its own throwaway Lua VM. `script_path` is still needed
-/// for the vfs that reads `sprites.png`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 pub fn resolve_icns_for_export(
     config: &crate::config::Config,
     script_path: &std::path::Path,
@@ -151,10 +106,7 @@ pub fn resolve_icns_for_export(
     image_to_icns(&source)
 }
 
-/// Tries to load the project's `config.icon` tile from
-/// `sprites.png`. Returns `None` (no error) when any step doesn't
-/// resolve, so the caller can fall through to the default.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 fn sprite_icon_source(
     config: &crate::config::Config,
     script_path: &std::path::Path,
@@ -165,16 +117,7 @@ fn sprite_icon_source(
     slice_sprite_tile(&sprites_bytes, index, config.sprite_size)
 }
 
-/// Encodes a raylib `Image` as a multi-resolution `.icns` container
-/// suitable for an `.app`'s `Resources/AppIcon.icns`. Ships entries
-/// at 256, 512, and 1024 pixels (Apple's `ic08`, `ic09`, `ic10`
-/// slots) via nearest-neighbor scaling so pixel-art stays crisp;
-/// smaller Dock sizes are synthesized by macOS from those.
-///
-/// `get_image_data` normalizes whatever pixel format the source is
-/// in down to RGBA8888, so PNGs that decode as RGB or palette-
-/// indexed still produce correct icns entries.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 fn image_to_icns(src: &Image) -> std::io::Result<Vec<u8>> {
     let src_w = src.width() as u32;
     let src_h = src.height() as u32;
@@ -197,10 +140,7 @@ fn image_to_icns(src: &Image) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Flattens a raylib `Image` into a `Vec<u8>` in RGBA8888 layout.
-/// `get_image_data` does the format conversion internally; we
-/// just need a contiguous byte buffer for `icns::Image::from_data`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 fn image_to_rgba(img: &Image) -> Vec<u8> {
     let pixels = img.get_image_data();
     let mut out = Vec::with_capacity(pixels.len() * 4);
@@ -213,10 +153,7 @@ fn image_to_rgba(img: &Image) -> Vec<u8> {
     out
 }
 
-/// Nearest-neighbor scale of a packed RGBA byte buffer. Integer
-/// math so the destination grid samples line up exactly on the
-/// source grid for pixel-art-friendly upscaling.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 fn scale_nearest(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w * dst_h * 4) as usize];
     for y in 0..dst_h {

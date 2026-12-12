@@ -148,7 +148,24 @@ pub fn validate_game_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(target_os = "android")]
+static ANDROID_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_android_data_dir(dir: PathBuf) {
+    let _ = ANDROID_DATA_DIR.set(dir);
+}
+
+#[cfg(target_os = "android")]
+pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
+    let base = ANDROID_DATA_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("/data/local/tmp/usagi"));
+    Ok(base.join(game_id.as_str()))
+}
+
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
     use directories::ProjectDirs;
     // ProjectDirs::from(qualifier, organization, application). Empty

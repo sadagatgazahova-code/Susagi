@@ -29,6 +29,9 @@ pub enum ExportTarget {
     Windows,
     /// Web export packaged as `<name>-web.zip` (index.html + usagi.{js,wasm} + game.usagi).
     Web,
+    /// Android Vulkan Gradle project packaged as `<name>-android.zip`
+    /// containing `game.usagi` ready to build with `./gradlew assembleRelease`.
+    Android,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
     /// (macOS Intel, FreeBSD, aarch64 Linux without a published template)
@@ -125,6 +128,7 @@ pub fn run(
             let target_kind = template_target.expect("validated above");
             export_one_target(&bundle, &project_name, target_kind, &opts, &out_path)
         }
+        ExportTarget::Android => export_android(&bundle, &project_name, &opts, &out_path),
         ExportTarget::Host => export_from_host_exe(
             &bundle,
             &project_name,
@@ -584,8 +588,147 @@ fn default_output_path(
         ExportTarget::Macos => PathBuf::from(format!("{slug}-macos.zip")),
         ExportTarget::Windows => PathBuf::from(format!("{slug}-windows.zip")),
         ExportTarget::Web => PathBuf::from(format!("{slug}-web.zip")),
+        ExportTarget::Android => PathBuf::from(format!("{slug}-android.zip")),
         ExportTarget::Host => PathBuf::from(format!("{slug}-{}.zip", host_platform_string())),
     }
+}
+
+/// Packages a self-contained Android Vulkan Gradle project zip with the game's
+/// `.usagi` bundle embedded at `app/src/main/assets/game.usagi`, plus configured
+/// applicationId and app_name.
+fn export_android(
+    bundle: &Bundle,
+    project_name: &crate::project_name::ProjectName,
+    opts: &Opts<'_>,
+    out_path: &Path,
+) -> Result<()> {
+    let stage = tempfile::tempdir()
+        .map_err(|e| Error::Cli(format!("creating staging dir: {e}")))?;
+    let root = stage.path().join(format!("{}-android", project_name.slug()));
+    std::fs::create_dir_all(&root)
+        .map_err(|e| Error::Cli(format!("creating android stage dir: {e}")))?;
+
+    // Copy local `android/` template directory if present in cwd or alongside the crate.
+    let template_candidates = [
+        PathBuf::from("android"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("android"),
+    ];
+    if let Some(src_android) = template_candidates.iter().find(|p| p.is_dir()) {
+        copy_dir_recursive(src_android, &root)?;
+    }
+
+    // Write `app/src/main/assets/game.usagi`.
+    let assets_dir = root.join("app/src/main/assets");
+    std::fs::create_dir_all(&assets_dir)
+        .map_err(|e| Error::Cli(format!("creating android assets dir: {e}")))?;
+    let mut bundle_bytes = Vec::new();
+    bundle
+        .serialize(&mut bundle_bytes)
+        .map_err(|e| Error::Cli(format!("encoding game.usagi bundle: {e}")))?;
+    std::fs::write(assets_dir.join("game.usagi"), &bundle_bytes)
+        .map_err(|e| Error::Cli(format!("writing android game.usagi: {e}")))?;
+
+    // Update app_name in strings.xml.
+    let strings_xml = root.join("app/src/main/res/values/strings.xml");
+    if let Some(parent) = strings_xml.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let escaped_name = xml_escape(project_name.display());
+    std::fs::write(
+        &strings_xml,
+        format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <string name=\"app_name\">{escaped_name}</string>\n</resources>\n"
+        ),
+    )
+    .map_err(|e| Error::Cli(format!("writing android strings.xml: {e}")))?;
+
+    // Update applicationId in app/build.gradle.kts when present.
+    let gradle_kts = root.join("app/build.gradle.kts");
+    if gradle_kts.is_file() {
+        let app_id = sanitize_android_app_id(opts.bundle_id);
+        let content = std::fs::read_to_string(&gradle_kts)
+            .map_err(|e| Error::Cli(format!("reading {}: {e}", gradle_kts.display())))?;
+        let updated = content.replace("com.usagiengine.game", &app_id);
+        std::fs::write(&gradle_kts, updated)
+            .map_err(|e| Error::Cli(format!("writing {}: {e}", gradle_kts.display())))?;
+    }
+
+    ensure_parent(out_path)?;
+    zip_dir(stage.path(), out_path)?;
+    crate::msg::info!(
+        "exported Android Vulkan project to {} (bundle: {} files, {} bytes)",
+        out_path.display(),
+        bundle.file_count(),
+        bundle.total_bytes(),
+    );
+    Ok(())
+}
+
+fn sanitize_android_app_id(raw: &str) -> String {
+    let mut segs: Vec<String> = raw
+        .split('.')
+        .filter_map(|s| {
+            let cleaned: String = s
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        c.to_ascii_lowercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let trimmed = cleaned.trim_matches('_');
+            if trimmed.is_empty() {
+                None
+            } else if trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                Some(format!("g_{trimmed}"))
+            } else {
+                Some(trimmed.to_string())
+            }
+        })
+        .collect();
+    if segs.len() < 2 {
+        segs.insert(0, "com".to_string());
+        if segs.len() < 2 {
+            segs.push("usagigame".to_string());
+        }
+    }
+    segs.join(".")
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    std::fs::create_dir_all(dst)
+        .map_err(|e| Error::Cli(format!("creating {}: {e}", dst.display())))?;
+    for entry in std::fs::read_dir(src)
+        .map_err(|e| Error::Cli(format!("reading {}: {e}", src.display())))?
+    {
+        let entry = entry.map_err(|e| Error::Cli(format!("dir entry: {e}")))?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        // Skip Gradle build caches and local secrets/build outputs.
+        if matches!(name_str.as_ref(), "build" | ".gradle" | ".idea" | "local.properties") {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(&name);
+        if from.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            std::fs::copy(&from, &to).map_err(|e| {
+                Error::Cli(format!("copying {} -> {}: {e}", from.display(), to.display()))
+            })?;
+        }
+    }
+    Ok(())
 }
 
 fn host_platform_string() -> String {

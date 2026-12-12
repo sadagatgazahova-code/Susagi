@@ -5,7 +5,7 @@
 
 use crate::error::{Error, Result};
 use crate::palette::{Pal, engine_color};
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,7 +25,7 @@ pub fn run() -> Result<()> {
     } else {
         TraceLogLevel::LOG_WARNING
     };
-    let (mut rl, thread) = sola_raylib::init()
+    let (mut rl, thread) = crate::backend::init()
         .size(WIN_W, WIN_H)
         .title("Usagi")
         .log_level(log_level)

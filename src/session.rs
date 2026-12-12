@@ -11,7 +11,7 @@ use crate::api::{record_err, register_data_api, register_shader_api, setup_api, 
 use crate::assets::{
     MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, install_require, load_script,
 };
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android")))]
 use crate::capture::{Recorder, save_screenshot};
 use crate::effect::Effects;
 use crate::input;
@@ -22,7 +22,7 @@ use crate::shader::ShaderManager;
 use crate::vfs::VirtualFs;
 
 use mlua::prelude::*;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 use std::rc::Rc;
 use std::time::SystemTime;
 
@@ -114,25 +114,12 @@ fn initial_window_scale(res: crate::config::Resolution, monitor_w: i32, monitor_
 /// Uses unsafe + FFI since sola-raylib doesn't expose these functions
 /// and constants (yet).
 fn begin_rt_blend() {
-    use sola_raylib::ffi;
-    unsafe {
-        ffi::rlSetBlendFactorsSeparate(
-            ffi::RL_SRC_ALPHA as i32,
-            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
-            ffi::RL_ONE as i32,
-            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
-            ffi::RL_FUNC_ADD as i32,
-            ffi::RL_FUNC_ADD as i32,
-        );
-        ffi::BeginBlendMode(ffi::BlendMode::BLEND_CUSTOM_SEPARATE as i32);
-    }
+    crate::backend::handle::begin_rt_opaque_alpha_blend();
 }
 
-/// Restores default `BLEND_ALPHA` after `begin_rt_blend`.
-/// Uses unsafe + ffi since sola-raylib doesn't explose this function
-/// (yet).
+/// Restores default alpha blending after `begin_rt_blend`.
 fn end_rt_blend() {
-    unsafe { sola_raylib::ffi::EndBlendMode() }
+    crate::backend::handle::end_rt_opaque_alpha_blend();
 }
 
 /// Reads the project's optional `palette.png` and installs it as the
@@ -759,7 +746,7 @@ struct Session {
     /// In-game rolling GIF recorder: always holding the last ~5s of
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
     /// out. Native-only since emscripten has no real filesystem.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     recorder: Recorder,
     /// Where the recorder and screenshot helper write their `*.gif`
     /// and `*.png` files. Defaults to the user's Downloads dir
@@ -767,13 +754,13 @@ struct Session {
     /// land captures somewhere the player can find regardless of the
     /// exe's launch cwd. Captured at session creation so we don't
     /// depend on CWD changes mid-session.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     captures_dir: std::path::PathBuf,
     /// Filename prefix for capture files. Derived from the resolved
     /// `game_id` so artifacts read as `<game>-YYYYMMDD-HHMMSS.gif`
     /// (e.g. `snake-...gif`). Stored on the session so the prefix
     /// can't drift across captures within one run.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     capture_prefix: String,
     /// Per-game settings loaded from disk (or localStorage on web)
     /// at boot. Held on the session so the global mute hotkey can
@@ -896,15 +883,19 @@ impl Session {
         {
             settings.fullscreen = false;
         }
+        #[cfg(target_os = "android")]
+        {
+            settings.fullscreen = true;
+        }
         // First run uses the dev's `initial_fullscreen` default; after that
         // the player's saved choice wins.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         if !crate::settings::exists(&resolved_game_id) {
             settings.fullscreen = config.initial_fullscreen;
         }
         let keymap = crate::keymap::load(&resolved_game_id);
         let pad_map = crate::pad_map::load(&resolved_game_id);
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         let capture_prefix = resolved_game_id.short_name().to_string();
 
         // Resolved at this point from `_config().game_width / game_height`,
@@ -924,7 +915,7 @@ impl Session {
         // viewport dims and breaking aspect ratio. On web we keep the
         // backing-store at res.w*win_scale × res.h*win_scale and let the
         // shell's CSS upscale via `image-rendering: pixelated`.
-        let mut builder = sola_raylib::init();
+        let mut builder = crate::backend::init();
         builder
             .size((res.w * win_scale) as i32, (res.h * win_scale) as i32)
             .vsync()
@@ -944,7 +935,7 @@ impl Session {
             TraceLogLevel::LOG_WARNING
         };
         builder.log_level(log_level);
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         {
             builder.resizable();
             // macOS needs high-DPI so sizes report as logical points; without
@@ -972,13 +963,13 @@ impl Session {
         // builder lacks `FLAG_BORDERLESS_WINDOWED_MODE`). Windowed picks a
         // display-relative integer scale and maximizes when the game is
         // larger than the display.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         if settings.fullscreen {
             rl.toggle_borderless_windowed();
         } else {
-            let mon = sola_raylib::window::get_current_monitor();
-            let mw = sola_raylib::window::get_monitor_width(mon);
-            let mh = sola_raylib::window::get_monitor_height(mon);
+            let mon = crate::backend::window::get_current_monitor();
+            let mw = crate::backend::window::get_monitor_width(mon);
+            let mh = crate::backend::window::get_monitor_height(mon);
             let scale = initial_window_scale(res, mw, mh);
             let w = res.w as i32 * scale as i32;
             let h = res.h as i32 * scale as i32;
@@ -986,7 +977,7 @@ impl Session {
                 rl.maximize_window();
             } else {
                 rl.set_window_size(w, h);
-                let pos = sola_raylib::window::get_monitor_position(mon);
+                let pos = crate::backend::window::get_monitor_position(mon);
                 rl.set_window_position(pos.x as i32 + (mw - w) / 2, pos.y as i32 + (mh - h) / 2);
             }
         }
@@ -1000,7 +991,7 @@ impl Session {
         rl.set_target_fps(60);
         // Don't let resizing shrink the window below the game's native
         // resolution: smaller than that and `pixel_perfect` falls below 1×.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         rl.set_window_min_size(res.w as i32, res.h as i32);
         rl.set_exit_key(None);
         let rt: RenderTexture2D = rl
@@ -1116,6 +1107,7 @@ impl Session {
         // is newer than main.lua's.
         let last_modified = vfs.freshest_lua_mtime();
         let last_data_mtime = vfs.freshest_data_mtime();
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         let gif_length = config.gif_length;
 
         Ok(Self {
@@ -1146,14 +1138,14 @@ impl Session {
             gamepad_probe: input::GamepadProbe::new(),
             axis_edges,
             input_swallow: input::InputSwallow::new(),
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
             recorder: Recorder::new(gif_length),
             // Captures (gifs + screenshots) land in the user's
             // Downloads dir. Print the absolute path on save so a dev
             // running from a project dir can still locate the file.
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
             captures_dir: crate::capture::default_captures_dir(),
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
             capture_prefix,
             settings,
             keymap,
@@ -1325,7 +1317,7 @@ impl Session {
             .borrow_mut()
             .apply_pending(&mut self.rl, &self.thread, self.vfs.as_ref());
 
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         if self.is_recorder_enabled() {
             self.recorder
                 .capture(&self.rt, dt, self.config.resolution, self.config.gif_length);
@@ -1691,7 +1683,7 @@ impl Session {
         // already in memory) out to a GIF in the configured captures
         // dir (Downloads by default). No toggle: recording is always
         // on, the hotkey is the save trigger.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         {
             let mod_just_pressed = self.rl.is_key_pressed(KeyboardKey::KEY_LEFT_SUPER)
                 || self.rl.is_key_pressed(KeyboardKey::KEY_RIGHT_SUPER)
@@ -2686,6 +2678,7 @@ impl Session {
     /// true if the gif_length config value is greater than 0 and in dev mode.
     /// It's meant to be used by devs, not players, to easily share GIFs of the game.
     /// Since there is overhead to it always running, it's only in dev mode.
+    #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
     fn is_recorder_enabled(&self) -> bool {
         self.dev && self.config.gif_length > 0.
     }

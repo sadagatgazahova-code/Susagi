@@ -40,6 +40,11 @@ impl Color {
         ]
     }
 
+    #[inline]
+    pub fn to_f32_array(self) -> [f32; 4] {
+        self.to_norm()
+    }
+
     /// Packed 0xRRGGBBAA representation used by immediate-mode UI styling.
     #[inline]
     pub const fn color_to_int(self) -> i32 {
@@ -398,6 +403,10 @@ impl Image {
 
     pub fn height(&self) -> i32 {
         self.height
+    }
+
+    pub fn to_rgba_bytes(&self) -> &[u8] {
+        &self.data
     }
 
     /// Decodes a PNG image from memory into RGBA8 pixels.

@@ -12,7 +12,7 @@
 
 use crate::game_id::GameId;
 use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_BTN3};
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 #[cfg(not(target_os = "emscripten"))]
 const PAD_MAP_FILE: &str = "pad_map.json";

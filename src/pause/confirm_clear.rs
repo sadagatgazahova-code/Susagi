@@ -9,7 +9,7 @@ use super::inputs::MenuInputs;
 use super::{draw_indicator, item_x_for};
 use crate::palette;
 use crate::palette::Pal;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 impl PauseMenu {
     pub(super) fn handle_confirm_clear(&mut self, inputs: MenuInputs) -> Option<PauseAction> {

@@ -8,7 +8,7 @@
 //! Color palette tool is deliberately left alone: it visualizes the
 //! game's own palette, not the tool theme.
 
-use sola_raylib::prelude::Color;
+use crate::backend::prelude::Color;
 
 /// Window backdrop. The darkest layer behind every panel.
 pub const BG: Color = Color {

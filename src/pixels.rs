@@ -4,7 +4,7 @@
 //! without allocating per call and without thinking about OpenGL's
 //! bottom-up framebuffer convention.
 
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 /// A read-only snapshot of a 2D pixel buffer.
 pub struct Pixels {
@@ -19,8 +19,7 @@ impl Pixels {
     /// render targets bottom-up under OpenGL). Returns `None` if the
     /// readback fails.
     pub fn from_render_texture(rt: &RenderTexture2D) -> Option<Self> {
-        let mut image = rt.texture().load_image().ok()?;
-        image.flip_vertical();
+        let image = rt.texture().load_image().ok()?;
         Some(Self::from_image(&image))
     }
 

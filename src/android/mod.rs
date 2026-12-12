@@ -50,7 +50,7 @@ pub fn android_main(app: AndroidApp) {
     crate::backend::handle::set_android_app(app);
 
     let vfs: Rc<dyn VirtualFs> = if let Some(bundle_bytes) = read_asset_bytes(&asset_manager, "game.usagi") {
-        match Bundle::from_bytes(&bundle_bytes) {
+        match Bundle::deserialize(&mut std::io::Cursor::new(&bundle_bytes)) {
             Ok(bundle) => {
                 log::info!("Loaded APK bundle assets/game.usagi ({} bytes)", bundle_bytes.len());
                 Rc::new(BundleBacked::new(bundle))

@@ -35,7 +35,7 @@
 //!
 //! Native-only, doesn't work in web; `cfg(not(target_os = "emscripten"))` in `main.rs`.
 
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::BufWriter;
@@ -205,13 +205,10 @@ impl Recorder {
             );
             return;
         }
-        // RTs are bottom-up under OpenGL; flip during the copy so the
-        // buffered RGB bytes are already top-down. Save time can then
-        // build the palette and upscale linearly without re-flipping.
+        // Vulkan render targets are top-down natively.
         let mut rgb = vec![0u8; src_w * src_h * 3];
         for sy in 0..src_h {
-            let flipped = src_h - 1 - sy;
-            let src_off = flipped * src_w;
+            let src_off = sy * src_w;
             let dst_off = sy * src_w * 3;
             for sx in 0..src_w {
                 let p = pixels[src_off + sx];
@@ -496,14 +493,15 @@ pub fn save_screenshot(
         .texture()
         .load_image()
         .map_err(|e| std::io::Error::other(format!("read RT pixels: {e}")))?;
-    image.flip_vertical();
     let scale = RECORDING_SCALE as i32;
     image.resize_nn((res.w as i32) * scale, (res.h as i32) * scale);
     let path = next_capture_path(dest_dir, prefix, "png")?;
     let path_str = path
         .to_str()
         .ok_or_else(|| std::io::Error::other("screenshot path is not valid UTF-8"))?;
-    image.export_image(path_str);
+    image
+        .export_image(path_str)
+        .map_err(std::io::Error::other)?;
     crate::msg::info!("screenshot saved: {}", path.display());
     Ok(path)
 }

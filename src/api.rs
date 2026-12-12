@@ -124,6 +124,8 @@ pub fn wrap(lua: &Lua, raw: LuaFunction, name: &str, types: &[&str]) -> LuaResul
 pub fn current_platform() -> &'static str {
     if cfg!(target_os = "emscripten") {
         "web"
+    } else if cfg!(target_os = "android") {
+        "android"
     } else if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(target_os = "linux") {
@@ -1288,7 +1290,7 @@ mod tests {
         // come up on the four shipped export targets.
         let p = current_platform();
         assert!(
-            matches!(p, "web" | "macos" | "linux" | "windows" | "unknown"),
+            matches!(p, "web" | "android" | "macos" | "linux" | "windows" | "unknown"),
             "unexpected platform: {p}",
         );
     }

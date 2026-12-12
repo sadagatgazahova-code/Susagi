@@ -13,7 +13,7 @@ use crate::input::ACTION_NAMES;
 use crate::keymap::{self, Keymap};
 use crate::palette;
 use crate::palette::Pal;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 /// In-flight Key Config capture. Mutated as the player presses keys;
 /// emitted via `PauseAction::SetKeymap` on completion.

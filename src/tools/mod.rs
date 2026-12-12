@@ -11,7 +11,7 @@ mod tilepicker;
 
 use crate::assets::{MusicLibrary, SfxLibrary, SpriteSheet};
 use crate::vfs::{FsBacked, VirtualFs};
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 use std::path::{Path, PathBuf};
 
 /// Tools UI is drawn at fixed canvas dimensions into a render texture and
@@ -88,7 +88,7 @@ pub fn run(project_path: Option<&str>) -> crate::Result<()> {
     } else {
         TraceLogLevel::LOG_WARNING
     };
-    let (mut rl, thread) = sola_raylib::init()
+    let (mut rl, thread) = crate::backend::init()
         .size(CANVAS_W as i32, CANVAS_H as i32)
         .title("Usagi Tools")
         .log_level(log_level)
@@ -325,11 +325,10 @@ pub fn run(project_path: Option<&str>) -> crate::Result<()> {
             }
             // d_rt drops here, EndTextureMode called.
             // Now blit the canvas to the window with letterboxing.
-            // Source rect has negative height because raylib render
-            // textures are y-flipped (OpenGL convention).
+            // Vulkan render textures are already top-down (no Y-flip needed).
             d.draw_texture_pro(
                 canvas.texture(),
-                Rectangle::new(0., 0., CANVAS_W, -CANVAS_H),
+                Rectangle::new(0., 0., CANVAS_W, CANVAS_H),
                 dst,
                 Vector2::zero(),
                 0.0,
@@ -371,9 +370,9 @@ fn letterbox_rect(win_w: i32, win_h: i32) -> Rectangle {
 /// allowed to land on a fractional scale; that's the user's choice.
 /// No-op if the monitor query returns garbage.
 fn fit_initial_window(rl: &mut RaylibHandle) {
-    let monitor = sola_raylib::window::get_current_monitor();
-    let mw = sola_raylib::window::get_monitor_width(monitor);
-    let mh = sola_raylib::window::get_monitor_height(monitor);
+    let monitor = crate::backend::window::get_current_monitor();
+    let mw = crate::backend::window::get_monitor_width(monitor);
+    let mh = crate::backend::window::get_monitor_height(monitor);
     if mw <= 0 || mh <= 0 {
         return;
     }
@@ -389,7 +388,7 @@ fn fit_initial_window(rl: &mut RaylibHandle) {
     // Center on the current monitor. `get_monitor_position` returns the
     // monitor's top-left in the virtual desktop; offset by half of
     // (monitor - window) to center.
-    let pos = sola_raylib::window::get_monitor_position(monitor);
+    let pos = crate::backend::window::get_monitor_position(monitor);
     let cx = pos.x as i32 + (mw - w) / 2;
     let cy = pos.y as i32 + (mh - h) / 2;
     rl.set_window_position(cx, cy);

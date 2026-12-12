@@ -164,10 +164,16 @@ impl Font {
                 let p2 = xform(lx + gw, ly + gh);
                 let p3 = xform(lx, ly + gh);
 
-                list.push_quad_raw(
+                list.push_quad(
                     self.texture.descriptor_set,
-                    [p0, p1, p2, p3],
-                    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    [u0, v0],
+                    [u1, v0],
+                    [u1, v1],
+                    [u0, v1],
                     tint,
                 );
             }

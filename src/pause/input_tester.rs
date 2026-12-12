@@ -14,7 +14,7 @@ use crate::input::{
 };
 use crate::palette;
 use crate::palette::Pal;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 impl PauseMenu {
     pub(super) fn handle_input_tester(&mut self, _inputs: MenuInputs) -> Option<PauseAction> {

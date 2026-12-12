@@ -84,6 +84,12 @@ fn color_stderr() -> bool {
 /// message to stdout, dimming the prefix and colorizing the body
 /// green when stdout is a terminal.
 pub fn __info_impl(args: std::fmt::Arguments) {
+    #[cfg(target_os = "android")]
+    {
+        log::info!("{PREFIX} {args}");
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if color_stdout() {
         println!("{DIM}{PREFIX}{RESET} {GREEN}{args}{RESET}");
     } else {
@@ -93,6 +99,12 @@ pub fn __info_impl(args: std::fmt::Arguments) {
 
 /// Hidden helper called by the `warn!` macro.
 pub fn __warn_impl(args: std::fmt::Arguments) {
+    #[cfg(target_os = "android")]
+    {
+        log::warn!("{PREFIX} {args}");
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if color_stderr() {
         eprintln!("{DIM}{PREFIX}{RESET} {YELLOW}{args}{RESET}");
     } else {
@@ -102,6 +114,12 @@ pub fn __warn_impl(args: std::fmt::Arguments) {
 
 /// Hidden helper called by the `err!` macro.
 pub fn __err_impl(args: std::fmt::Arguments) {
+    #[cfg(target_os = "android")]
+    {
+        log::error!("{PREFIX} {args}");
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if color_stderr() {
         eprintln!("{DIM}{PREFIX}{RESET} {RED}{args}{RESET}");
     } else {
@@ -112,6 +130,12 @@ pub fn __err_impl(args: std::fmt::Arguments) {
 /// Hidden helper called by the `dbg!` macro. Caller is expected to
 /// gate on `dbg_enabled()` before formatting, so this always writes.
 pub fn __dbg_impl(args: std::fmt::Arguments) {
+    #[cfg(target_os = "android")]
+    {
+        log::debug!("{PREFIX} {args}");
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if color_stdout() {
         println!("{DIM}{PREFIX}{RESET} {CYAN}{args}{RESET}");
     } else {

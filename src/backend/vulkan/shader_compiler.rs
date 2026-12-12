@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 pub const SPIRV_MAGIC: u32 = 0x0723_0203;
+pub const MAX_USER_UBO_BYTES: usize = 4096;
 
 /// Scalar/vector uniform slot inside the shader's std140 UBO at
 /// `layout(set = 0, binding = 1)`.
@@ -28,6 +29,8 @@ pub struct CompiledFragmentShader {
     pub uniforms: HashMap<String, UniformSlot>,
     pub ubo_size: usize,
 }
+
+pub type CompiledShader = CompiledFragmentShader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UniformType {
@@ -93,6 +96,40 @@ pub fn parse_spirv_bytes(bytes: &[u8]) -> Result<Vec<u32>, String> {
     Ok(words)
 }
 
+pub fn bytes_to_u32_vec(bytes: &[u8]) -> Result<Vec<u32>, String> {
+    parse_spirv_bytes(bytes)
+}
+
+/// Compiles raw SPIR-V or UTF-8 GLSL vertex shader bytes into Vulkan SPIR-V words.
+pub fn compile_vertex_shader(bytes: &[u8]) -> Result<Vec<u32>, String> {
+    if bytes.len() >= 4
+        && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == SPIRV_MAGIC
+    {
+        return parse_spirv_bytes(bytes);
+    }
+    let src = std::str::from_utf8(bytes)
+        .map_err(|e| format!("vertex shader source is not valid UTF-8: {e}"))?;
+    compile_glsl_vertex(src)
+}
+
+/// Compiles raw SPIR-V or UTF-8 GLSL fragment shader bytes into Vulkan SPIR-V words
+/// plus reflected std140 UBO uniform metadata.
+pub fn compile_fragment_shader(bytes: &[u8]) -> Result<CompiledShader, String> {
+    if bytes.len() >= 4
+        && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == SPIRV_MAGIC
+    {
+        let spirv = parse_spirv_bytes(bytes)?;
+        return Ok(CompiledShader {
+            spirv,
+            uniforms: HashMap::new(),
+            ubo_size: 0,
+        });
+    }
+    let src = std::str::from_utf8(bytes)
+        .map_err(|e| format!("fragment shader source is not valid UTF-8: {e}"))?;
+    compile_glsl_fragment(src)
+}
+
 /// Compiles a custom vertex GLSL source into Vulkan SPIR-V.
 pub fn compile_glsl_vertex(src: &str) -> Result<Vec<u32>, String> {
     compile_naga_glsl(src, naga::ShaderStage::Vertex)
@@ -128,7 +165,7 @@ fn compile_naga_glsl(src: &str, stage: naga::ShaderStage) -> Result<Vec<u32>, St
 
     let spv_opts = naga::back::spv::Options {
         lang_version: (1, 0),
-        flags: naga::back::spv::WriterFlags::ADJUST_COORDINATE_SPACE,
+        flags: naga::back::spv::WriterFlags::empty(),
         ..Default::default()
     };
     let words = naga::back::spv::write_vec(&module, &info, &spv_opts, None)
@@ -231,8 +268,11 @@ fn translate_fragment_to_vulkan_450(src: &str) -> (String, HashMap<String, Unifo
         (offset + 15) & !15
     };
 
-    // Rewrite references to uniform identifiers in kept_lines to `_u.<name>`
+    // Rewrite references to uniform identifiers in kept_lines to `_u.<name>`,
+    // and rewrite combined `texture0` to separate `sampler2D(_usagi_tex0, _usagi_smp0)`
+    // as required by naga's Vulkan GLSL 450 frontend.
     let mut body = kept_lines.join("\n");
+    body = replace_identifier(&body, "texture0", "sampler2D(_usagi_tex0, _usagi_smp0)");
     for (name, _) in &uniform_decls {
         body = replace_identifier(&body, name, &format!("_u.{name}"));
     }
@@ -244,9 +284,10 @@ fn translate_fragment_to_vulkan_450(src: &str) -> (String, HashMap<String, Unifo
     out.push_str("#version 450\n\n");
     out.push_str("layout(location = 0) in vec2 fragTexCoord;\n");
     out.push_str("layout(location = 1) in vec4 fragColor;\n\n");
-    out.push_str("layout(set = 0, binding = 0) uniform sampler2D texture0;\n");
+    out.push_str("layout(set = 0, binding = 0) uniform texture2D _usagi_tex0;\n");
+    out.push_str("layout(set = 0, binding = 1) uniform sampler _usagi_smp0;\n");
     if !uniform_decls.is_empty() {
-        out.push_str("layout(set = 0, binding = 1, std140) uniform UsagiUniforms {\n");
+        out.push_str("layout(set = 0, binding = 2, std140) uniform UsagiUniforms {\n");
         out.push_str(&ubo_fields);
         out.push_str("} _u;\n");
     }

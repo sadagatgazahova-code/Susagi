@@ -12,7 +12,7 @@
 
 use crate::keymap::Keymap;
 use crate::pad_map::PadMap;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 // Action IDs. Stable integers; `setup_api` exposes these as `input.LEFT`
 // etc. on the Lua side.

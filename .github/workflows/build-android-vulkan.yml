@@ -114,7 +114,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        run: cargo install --locked cargo-ndk
 
       - name: Optional — bundle custom game into APK assets/game.usagi
         if: ${{ inputs.game_path != '' }}

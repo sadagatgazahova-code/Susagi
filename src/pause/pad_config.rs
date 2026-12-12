@@ -22,7 +22,7 @@ use crate::input::{ACTION_NAMES, GamepadFamily, button_label};
 use crate::pad_map::{PAD_ACTIONS, PadMap};
 use crate::palette;
 use crate::palette::Pal;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 impl PauseMenu {
     pub(super) fn handle_pad_config(

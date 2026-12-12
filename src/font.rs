@@ -18,27 +18,16 @@
 //! bake`, which rasterizes TTF/OTF outlines via FreeType in mono mode
 //! and emits a single PNG with the metadata in a zTXt chunk.
 
+use crate::backend::consts::TextureFilter;
+use crate::backend::font::GlyphMetric;
+use crate::backend::prelude::*;
 use crate::vfs::VirtualFs;
-use sola_raylib::consts::TextureFilter;
-use sola_raylib::ffi;
-use sola_raylib::prelude::*;
-use std::mem;
 
-// Bundled atlas with glyph metadata embedded as a zTXt chunk inside
-// the PNG. Baked from `assets/monogram-extended.ttf` via the Rust +
-// FreeType pipeline. To regenerate after upgrading the TTF:
-//   cargo run -- font bake assets/monogram-extended.ttf 15 --out assets/monogram.png
 const BUNDLED_PNG: &[u8] = include_bytes!("../assets/monogram.png");
 
 const USER_FONT_PNG: &str = "font.png";
-/// Keyword for the zTXt chunk inside a baked font PNG. Must match
-/// `font_bake::METADATA_KEYWORD`.
 const FONT_METADATA_KEYWORD: &str = "usagi-font";
 
-/// Bundled monogram font's line height. Used by engine code paths that
-/// always render with the bundled font (tools, error overlay) and need
-/// a compile-time constant. Lua-facing code should use the loaded
-/// font's `base_size()` so it adapts to user fonts.
 pub const MONOGRAM_SIZE: i32 = 12;
 
 pub fn load_bundled(rl: &mut RaylibHandle, thread: &RaylibThread) -> Font {
@@ -83,9 +72,6 @@ pub fn load_user(
     }
 }
 
-/// Scan a PNG byte stream for our zTXt metadata chunk and return its
-/// decompressed text. Errs if the PNG is malformed or carries no such
-/// chunk.
 fn extract_embedded_metadata(png_bytes: &[u8]) -> Result<String, String> {
     let decoder = png::Decoder::new(png_bytes);
     let reader = decoder
@@ -123,58 +109,43 @@ fn build_font(
         return Err("json has zero glyphs".to_owned());
     }
 
-    // PNG is white-on-transparent already (the baker emits indexed
-    // 1-bit with a tRNS chunk), so we can upload it as-is and tints
-    // via per-channel multiply will work.
     let img = Image::load_image_from_mem(".png", png).map_err(|e| format!("decode png: {e}"))?;
     let texture = rl
         .load_texture_from_image(thread, &img)
         .map_err(|e| format!("upload texture: {e}"))?;
     texture.set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
 
-    // raylib's UnloadFont calls RL_FREE on these pointers, so they
-    // must come from raylib's allocator. Construct the Font via ffi.
-    unsafe {
-        let glyphs_ptr = ffi::MemAlloc((glyph_count * mem::size_of::<ffi::GlyphInfo>()) as u32)
-            as *mut ffi::GlyphInfo;
-        let recs_ptr = ffi::MemAlloc((glyph_count * mem::size_of::<ffi::Rectangle>()) as u32)
-            as *mut ffi::Rectangle;
-        assert!(!glyphs_ptr.is_null() && !recs_ptr.is_null());
+    let mut entries = Vec::with_capacity(glyph_count);
+    for (cp_str, g) in glyphs_map.iter() {
+        let cp_u32: u32 = cp_str
+            .parse()
+            .map_err(|_| format!("glyph key {cp_str:?} not an integer codepoint"))?;
+        let Some(ch) = char::from_u32(cp_u32) else {
+            continue;
+        };
+        let x = g["x"].as_i64().ok_or("glyph.x")? as f32;
+        let y = g["y"].as_i64().ok_or("glyph.y")? as f32;
+        let w = g["w"].as_i64().ok_or("glyph.w")? as f32;
+        let h = g["h"].as_i64().ok_or("glyph.h")? as f32;
+        let adv = g["advance"].as_i64().ok_or("glyph.advance")? as f32;
+        let ox = g["ox"].as_i64().ok_or("glyph.ox")? as f32;
+        let oy = g["oy"].as_i64().ok_or("glyph.oy")? as f32;
 
-        for (i, (cp_str, g)) in glyphs_map.iter().enumerate() {
-            let cp: i32 = cp_str
-                .parse()
-                .map_err(|_| format!("glyph key {cp_str:?} not an integer codepoint"))?;
-            let x = g["x"].as_i64().ok_or("glyph.x")? as f32;
-            let y = g["y"].as_i64().ok_or("glyph.y")? as f32;
-            let w = g["w"].as_i64().ok_or("glyph.w")? as f32;
-            let h = g["h"].as_i64().ok_or("glyph.h")? as f32;
-            let adv = g["advance"].as_i64().ok_or("glyph.advance")? as i32;
-            let ox = g["ox"].as_i64().ok_or("glyph.ox")? as i32;
-            let oy = g["oy"].as_i64().ok_or("glyph.oy")? as i32;
-
-            *recs_ptr.add(i) = ffi::Rectangle {
-                x,
-                y,
-                width: w,
-                height: h,
-            };
-            *glyphs_ptr.add(i) = ffi::GlyphInfo {
-                value: cp,
-                offsetX: ox,
-                offsetY: oy,
-                advanceX: adv,
-                image: mem::zeroed(),
-            };
-        }
-
-        let mut raw: ffi::Font = mem::zeroed();
-        raw.baseSize = line_height;
-        raw.glyphCount = glyph_count as i32;
-        raw.glyphPadding = 0;
-        raw.texture = texture.to_raw();
-        raw.recs = recs_ptr;
-        raw.glyphs = glyphs_ptr;
-        Ok(Font::from_raw(raw))
+        entries.push((
+            ch,
+            GlyphMetric {
+                src: Rectangle {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                },
+                offset_x: ox,
+                offset_y: oy,
+                advance_x: adv,
+            },
+        ));
     }
+
+    Ok(Font::new(line_height, texture, entries))
 }

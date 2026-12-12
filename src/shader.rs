@@ -16,7 +16,7 @@
 //! on the render thread.
 
 use crate::vfs::VirtualFs;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 use std::collections::HashMap;
 use std::time::SystemTime;
 
@@ -186,7 +186,7 @@ impl ShaderManager {
             }
         };
         if !shader.is_shader_valid() {
-            crate::msg::err!("shader '{name}': compile/link failed (see GL log above)");
+            crate::msg::err!("shader '{name}': Vulkan SPIR-V compile/pipeline creation failed");
             // Drop the bad shader and keep whatever was active before
             // unset. Returning early here means `active` isn't
             // overwritten with a broken handle.
@@ -227,22 +227,21 @@ fn file_mtime(vfs: &dyn VirtualFs, key: &str) -> Option<SystemTime> {
     vfs.file_mtime(key)
 }
 
-// GLES contexts (web, and the `gles` feature for ARM builds) want the
-// v100 `_es` shaders; desktop GL 3.3 wants the v330 `.fs`. Prefer the
-// matching variant, fall back to the other.
-#[cfg(any(target_os = "emscripten", feature = "gles"))]
+// On emscripten prefer `_es` shaders; on native Vulkan (Desktop + Android),
+// prefer `.fs` (auto-translated to Vulkan SPIR-V) with `_es.fs` as fallback.
+#[cfg(target_os = "emscripten")]
 fn primary_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}_es.{ext}")
 }
-#[cfg(any(target_os = "emscripten", feature = "gles"))]
+#[cfg(target_os = "emscripten")]
 fn alt_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}.{ext}")
 }
-#[cfg(not(any(target_os = "emscripten", feature = "gles")))]
+#[cfg(not(target_os = "emscripten"))]
 fn primary_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}.{ext}")
 }
-#[cfg(not(any(target_os = "emscripten", feature = "gles")))]
+#[cfg(not(target_os = "emscripten"))]
 fn alt_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}_es.{ext}")
 }

@@ -17,7 +17,7 @@ use super::inputs::MenuInputs;
 use super::{PauseAction, draw_indicator, item_x_for};
 use crate::palette;
 use crate::palette::Pal;
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 
 // Quit is hidden on web because the emscripten main loop can't
 // actually exit (it's `emscripten_set_main_loop_arg`, driven by the

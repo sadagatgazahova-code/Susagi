@@ -32,18 +32,7 @@ pub struct Vertex2D {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct PushConstants {
-    proj: [[f32; 4]; 4],
-}
-
-fn ortho_vulkan(width: f32, height: f32) -> [[f32; 4]; 4] {
-    let w = width.max(1.0);
-    let h = height.max(1.0);
-    [
-        [2.0 / w, 0.0, 0.0, 0.0],
-        [0.0, 2.0 / h, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [-1.0, -1.0, 0.0, 1.0],
-    ]
+    inv_viewport: [f32; 2],
 }
 
 /// Shared Vulkan device state owned by `Arc` so textures, render targets, fonts,
@@ -308,7 +297,11 @@ impl VkCore {
         // Descriptor pool sized generously for sprite sheets, fonts, RTs, and shaders.
         let pool_sizes = [
             vk::DescriptorPoolSize {
-                ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+                ty: vk::DescriptorType::SAMPLED_IMAGE,
+                descriptor_count: 512,
+            },
+            vk::DescriptorPoolSize {
+                ty: vk::DescriptorType::SAMPLER,
                 descriptor_count: 512,
             },
             vk::DescriptorPoolSize {
@@ -326,17 +319,23 @@ impl VkCore {
                 .map_err(|e| format!("vkCreateDescriptorPool: {e:?}"))?
         };
 
-        // Unified DescriptorSetLayout:
-        // binding 0: combined image sampler (texture0)
-        // binding 1: uniform buffer (user shader uniforms or dummy buffer)
+        // Unified DescriptorSetLayout (matches both vk_2d.frag and naga-compiled user shaders):
+        // binding 0: sampled image (_usagi_tex0)
+        // binding 1: sampler (_usagi_smp0)
+        // binding 2: uniform buffer (user shader uniforms or dummy buffer)
         let bindings = [
             vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
-                .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
             vk::DescriptorSetLayoutBinding::default()
                 .binding(1)
+                .descriptor_type(vk::DescriptorType::SAMPLER)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(2)
                 .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::VERTEX),
@@ -1349,15 +1348,12 @@ impl Texture2D {
             TextureFilter::TEXTURE_FILTER_POINT => self.core.sampler_nearest,
             TextureFilter::TEXTURE_FILTER_BILINEAR => self.core.sampler_linear,
         };
-        let img_info = vk::DescriptorImageInfo::default()
-            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-            .image_view(self.view)
-            .sampler(sampler);
+        let smp_info = vk::DescriptorImageInfo::default().sampler(sampler);
         let write = vk::WriteDescriptorSet::default()
             .dst_set(self.descriptor_set)
-            .dst_binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .image_info(std::slice::from_ref(&img_info));
+            .dst_binding(1)
+            .descriptor_type(vk::DescriptorType::SAMPLER)
+            .image_info(std::slice::from_ref(&smp_info));
         unsafe {
             let _ql = self.core.queue_lock.lock().unwrap();
             let _ = self.core.device.device_wait_idle();
@@ -1442,7 +1438,11 @@ impl Texture2D {
             self.core.device.free_memory(staging_mem, None);
         }
 
-        Ok(Image::from_rgba(self.width, self.height, &rgba))
+        Ok(Image::from_rgba(
+            self.width.max(0) as u32,
+            self.height.max(0) as u32,
+            rgba,
+        ))
     }
 }
 
@@ -1568,7 +1568,7 @@ impl Shader {
                 std::mem::size_of_val(floats),
             )
         };
-        let copy_len = bytes.len().min(slot.ty.byte_size());
+        let copy_len = bytes.len().min(slot.size);
         if slot.offset + copy_len <= self.ubo_size {
             unsafe {
                 std::ptr::copy_nonoverlapping(
@@ -1616,19 +1616,26 @@ impl Shader {
         }
     }
 
-    /// Binds `image_view` into `(set = 0, binding = 0)` of this shader's descriptor set.
+    /// Binds `image_view` into `(set = 0, binding = 0)` and `sampler` into `(set = 0, binding = 1)`.
     pub(crate) fn bind_sampled_view(&self, view: vk::ImageView, sampler: vk::Sampler) {
         let img_info = vk::DescriptorImageInfo::default()
             .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-            .image_view(view)
-            .sampler(sampler);
-        let write = vk::WriteDescriptorSet::default()
-            .dst_set(self.descriptor_set)
-            .dst_binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .image_info(std::slice::from_ref(&img_info));
+            .image_view(view);
+        let smp_info = vk::DescriptorImageInfo::default().sampler(sampler);
+        let writes = [
+            vk::WriteDescriptorSet::default()
+                .dst_set(self.descriptor_set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .image_info(std::slice::from_ref(&img_info)),
+            vk::WriteDescriptorSet::default()
+                .dst_set(self.descriptor_set)
+                .dst_binding(1)
+                .descriptor_type(vk::DescriptorType::SAMPLER)
+                .image_info(std::slice::from_ref(&smp_info)),
+        ];
         unsafe {
-            self.core.device.update_descriptor_sets(&[write], &[]);
+            self.core.device.update_descriptor_sets(&writes, &[]);
         }
     }
 }
@@ -1991,7 +1998,10 @@ unsafe fn record_batches(
         extent,
     };
     let pc = PushConstants {
-        proj: ortho_vulkan(extent.width as f32, extent.height as f32),
+        inv_viewport: [
+            1.0 / extent.width.max(1) as f32,
+            1.0 / extent.height.max(1) as f32,
+        ],
     };
     let pc_bytes = unsafe {
         std::slice::from_raw_parts(
@@ -2382,8 +2392,8 @@ fn allocate_and_write_descriptor_set(
     };
     let img_info = vk::DescriptorImageInfo::default()
         .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-        .image_view(view)
-        .sampler(sampler);
+        .image_view(view);
+    let smp_info = vk::DescriptorImageInfo::default().sampler(sampler);
     let buf_info = vk::DescriptorBufferInfo::default()
         .buffer(ubo)
         .offset(0)
@@ -2392,11 +2402,16 @@ fn allocate_and_write_descriptor_set(
         vk::WriteDescriptorSet::default()
             .dst_set(ds)
             .dst_binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
             .image_info(std::slice::from_ref(&img_info)),
         vk::WriteDescriptorSet::default()
             .dst_set(ds)
             .dst_binding(1)
+            .descriptor_type(vk::DescriptorType::SAMPLER)
+            .image_info(std::slice::from_ref(&smp_info)),
+        vk::WriteDescriptorSet::default()
+            .dst_set(ds)
+            .dst_binding(2)
             .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
             .buffer_info(std::slice::from_ref(&buf_info)),
     ];

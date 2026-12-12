@@ -10,7 +10,7 @@
 //! indices past the palette's length return magenta as an obvious
 //! "unknown color" sentinel.
 
-use sola_raylib::prelude::*;
+use crate::backend::prelude::*;
 use std::cell::RefCell;
 
 /// Typed palette entry for engine-side callers. Pass either a `Pal`
