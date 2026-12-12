@@ -1,0 +1,80 @@
+[package]
+name = "usagi"
+version = "2.0.0-vulkan-android"
+edition = "2024"
+license = "Unlicense"
+authors = ["Brett Chalupa <brett@brettchalupa.com>"]
+homepage = "https://usagiengine.com"
+description = "Simple 2D game engine for rapid prototyping with Lua, featuring live reload; powered by Rust and native Vulkan 1.1+ for Desktop and Android"
+repository = "https://github.com/brettchalupa/usagi"
+keywords = ["gamedev", "lua", "vulkan", "android"]
+categories = ["game-engines"]
+exclude = ["examples", ".zed", "docs", "justfile", "*.sh"]
+
+[lib]
+name = "usagi"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "usagi"
+path = "src/main.rs"
+
+[features]
+default = []
+
+[dependencies]
+# Native Vulkan 1.1+ API bindings (zero OpenGL)
+ash = "0.38"
+ash-window = "0.13"
+raw-window-handle = "0.6"
+# Pure-Rust GLSL -> Vulkan SPIR-V runtime shader compiler (Desktop & Android)
+naga = { version = "24", default-features = false, features = ["glsl-in", "spv-out"] }
+# Pure-Rust audio decoding (WAV, OGG Vorbis, MP3, FLAC)
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "ogg", "vorbis", "mp3", "flac"] }
+# Embedded Lua 5.5 VM
+mlua = { version = "0.11", features = ["lua55", "vendored", "serde"] }
+serde_json = "1"
+sha2 = "0.11"
+png = "0.17"
+
+[target.'cfg(windows)'.dependencies]
+enable-ansi-support = "0.3"
+
+# Desktop (Linux / macOS / Windows) windowing, audio, gamepad, CLI, export, tools
+[target.'cfg(not(any(target_os = "emscripten", target_os = "android")))'.dependencies]
+winit = "0.30"
+cpal = "0.15"
+gilrs = "0.11"
+arboard = "3"
+clap = { version = "4", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = "0.4"
+zip = { version = "8", default-features = false, features = ["deflate", "time"] }
+time = { version = "0.3", default-features = false, features = ["std"] }
+tempfile = "3"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+directories = "6"
+icns = "0.3"
+gif = "0.13"
+self-replace = "1"
+freetype-rs = { version = "0.38", default-features = false, features = ["bundled"] }
+
+# Android NativeActivity + Vulkan Surface + AAssetManager + AAudio
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+ndk = "0.9"
+android_logger = "0.14"
+log = "0.4"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false
+
+[profile.release]
+panic = "abort"
+lto = "thin"

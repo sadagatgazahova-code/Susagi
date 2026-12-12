@@ -1,0 +1,7 @@
+return
+    -- The global variables to be recognized by the extension.
+    globals:
+        - "gfx"
+        - "_draw"
+        - "_update" 
+        - "_init"
