@@ -1,8 +1,23 @@
-node_modules/
-build/
-dist/
-coverage/
-.DS_Store
-*.log
-.env*
-!.env.example
+/target
+/tmp
+captures/
+**/*/captures/
+export/
+**/*/export/*
+*.app
+# Stray font files at the project root (test/spike artifacts). The
+# bundled source `assets/monogram-extended.ttf` is intentionally
+# tracked; user-project TTFs live next to their project's main.lua.
+/*.ttf
+*.tiled-session
+
+# Don't duplicate the loveified notetris as it's basically the game
+examples/loveify/notetris
+
+# Android build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/jniLibs/
+metadata.json
